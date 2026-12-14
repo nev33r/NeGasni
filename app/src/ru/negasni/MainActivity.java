@@ -3,6 +3,8 @@ package ru.negasni;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -14,6 +16,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.format.DateFormat;
+import android.widget.Toast;
 
 import java.util.Date;
 
@@ -81,11 +84,13 @@ public class MainActivity extends Activity implements MainScreen.Actions {
         }
         if (g != null) {
             s.streak = g.streak();
-            s.required = g.required();
             s.lastEvent = g.lastEvent();
         }
+        s.required = Prefs.taps(this);
         s.timeoutMs = Prefs.screenTimeoutMs(this);
         s.windowMs = Prefs.windowMs(this, s.timeoutMs);
+        s.dimMs = Prefs.dimMs(s.timeoutMs);
+        s.log = Prefs.log(this);
         s.notifOk = Build.VERSION.SDK_INT < 33
                 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 == PackageManager.PERMISSION_GRANTED;
@@ -152,6 +157,47 @@ public class MainActivity extends Activity implements MainScreen.Actions {
         }
         HoldWidget.updateAll(this);
         refreshNow();
+    }
+
+    @Override
+    public void pickTaps(int n) {
+        Prefs.get(this).edit().putInt(Prefs.TAPS, n).apply();
+        GuardService g = GuardService.instance;
+        if (g != null) {
+            g.applySettings();
+        }
+        refreshNow();
+    }
+
+    @Override
+    public void copyLog() {
+        String log = Prefs.log(this);
+        if (log.isEmpty()) {
+            Toast.makeText(this, "Журнал пока пуст", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        long timeout = Prefs.screenTimeoutMs(this);
+        long window = Prefs.windowMs(this, timeout);
+        String version = "?";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException ignored) {
+        }
+        String text = "«Не гасни» " + version + " — журнал\n"
+                + "Тайм-аут экрана " + GuardService.sec(timeout)
+                + "; экран темнеет за " + GuardService.sec(Prefs.dimMs(timeout))
+                + "; засчитывается пауза " + GuardService.sec(timeout - window) + "–"
+                + GuardService.sec(timeout + DimTapDetector.GRACE_MS)
+                + "; нужно касаний: " + Prefs.taps(this)
+                + "; " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
+                + "\n\n" + log;
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText("Не гасни — журнал", text));
+            if (Build.VERSION.SDK_INT < 33) {
+                Toast.makeText(this, "Журнал скопирован", Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     @Override

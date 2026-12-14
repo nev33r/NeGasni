@@ -13,6 +13,10 @@ final class UiState {
 
     int streak;
     int required = 2;
+    /** How long before the timeout this phone dims the screen. */
+    long dimMs = 6_000;
+    /** Journal, newest line first. */
+    String log = "";
     long timeoutMs = 30_000;
     long windowMs = 9_000;
     String lastEvent = "";

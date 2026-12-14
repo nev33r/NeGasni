@@ -35,7 +35,9 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Toast;
 
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -65,6 +67,8 @@ public class GuardService extends Service {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final DimTapDetector detector = new DimTapDetector(2);
+    /** Pauses of the dim taps counted so far in the current chain (for the journal). */
+    private final List<Long> chainGaps = new ArrayList<>();
 
     private WindowManager wm;
     private View probe;
@@ -81,7 +85,7 @@ public class GuardService extends Service {
     private long holdTotalMs;
     private String lastEvent = "Пока касаний не было";
 
-    private final Runnable holdTimeout = () -> endHold(true);
+    private final Runnable holdTimeout = () -> endHold(true, "время вышло");
 
     private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
         @Override
@@ -89,13 +93,18 @@ public class GuardService extends Service {
             long now = SystemClock.elapsedRealtime();
             if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
                 if (holding) {
-                    endHold(false);
+                    endHold(false, "экран выключили");
+                } else if (detector.streak() > 0) {
+                    Prefs.log(GuardService.this, "Экран погас — счёт сброшен (было "
+                            + detector.streak() + " из " + detector.required() + ")");
                 }
                 detector.reset(now);
+                chainGaps.clear();
                 lastEvent = "Экран погас — счётчик сброшен";
             } else {
                 // SCREEN_ON / USER_PRESENT: the system's idle timer starts again now.
                 detector.activity(now);
+                chainGaps.clear();
             }
         }
     };
@@ -134,7 +143,7 @@ public class GuardService extends Service {
             return;
         }
         stopping = true;
-        endHold(false);
+        endHold(false, Prefs.enabled(this) ? "служба остановлена" : null);
         removeProbe();
         try {
             stopForeground(STOP_FOREGROUND_REMOVE);
@@ -175,10 +184,20 @@ public class GuardService extends Service {
 
     void toggleHold() {
         if (holding) {
-            endHold(false);
+            endHold(false, "кнопкой в приложении");
         } else {
-            startHold(false);
+            startHold("кнопкой в приложении");
         }
+    }
+
+    /** Settings changed in the app: apply what the service keeps in memory. */
+    void applySettings() {
+        int before = detector.required();
+        detector.setRequired(Prefs.taps(this));
+        if (before != detector.required()) {
+            chainGaps.clear();
+        }
+        updateNotification();
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -229,12 +248,13 @@ public class GuardService extends Service {
             return START_NOT_STICKY;
         }
         ensureProbe();
+        String how = ACTION_HOLD_TOGGLE.equals(action) ? "виджетом" : "кнопкой в уведомлении";
         if (wantsHold) {
             // Works even with the automatic mode off ("hold only": the service stops
             // by itself when the time is up).
-            startHold(false);
+            startHold(how);
         } else if (ACTION_HOLD_OFF.equals(action) || ACTION_HOLD_TOGGLE.equals(action)) {
-            endHold(false);
+            endHold(false, how);
             if (stopping) {
                 return START_NOT_STICKY;
             }
@@ -246,7 +266,7 @@ public class GuardService extends Service {
     @Override
     public void onDestroy() {
         destroyed = true;
-        endHold(false);
+        endHold(false, "служба остановлена системой");
         handler.removeCallbacksAndMessages(null);
         removeProbe();
         if (receiverRegistered) {
@@ -360,23 +380,51 @@ public class GuardService extends Service {
         }
         long timeout = Prefs.screenTimeoutMs(this);
         long window = Prefs.windowMs(this, timeout);
+        detector.setRequired(Prefs.taps(this));
+        int before = detector.streak();
+        int need = detector.required();
         boolean fire = detector.onTouch(now, timeout, window);
         long gap = detector.lastGap();
-        String pause = gap < 0 ? "" : String.format(Locale.getDefault(), "Пауза %.1f с — ", gap / 1000.0);
+        String pause = gap < 0 ? "" : "Пауза " + sec(gap) + " — ";
         if (fire) {
-            lastEvent = pause + "второе касание затемнённого экрана → не гашу экран";
-            startHold(true);
+            chainGaps.add(gap);
+            lastEvent = pause + "касание затемнённого экрана " + need + " из " + need
+                    + " → не гашу экран";
+            Prefs.log(this, "Касание затемнённого экрана " + need + " из " + need
+                    + " · пауза " + sec(gap));
+            StringBuilder gaps = new StringBuilder();
+            for (int i = 0; i < chainGaps.size(); i++) {
+                gaps.append(i == 0 ? "" : i == chainGaps.size() - 1 ? " и " : ", ")
+                        .append(sec(chainGaps.get(i)));
+            }
+            chainGaps.clear();
+            startHold("автоматически: паузы " + gaps + "; засчитывается "
+                    + sec(timeout - window) + "–" + sec(timeout + DimTapDetector.GRACE_MS)
+                    + " (тайм-аут " + sec(timeout) + ")");
         } else if (detector.lastCounted()) {
+            chainGaps.add(gap);
             lastEvent = pause + "касание затемнённого экрана (" + detector.streak() + " из "
-                    + detector.required() + ")";
+                    + need + ")";
+            Prefs.log(this, "Касание затемнённого экрана " + detector.streak() + " из " + need
+                    + " · пауза " + sec(gap));
         } else {
             lastEvent = pause + "обычное касание";
+            if (before > 0) {
+                Prefs.log(this, "Обычное касание · пауза " + sec(gap) + " — счёт сброшен");
+            }
+            chainGaps.clear();
         }
     }
 
     // ---------------------------------------------------------------- keeping the screen on
 
-    void startHold(boolean automatic) {
+    static String sec(long ms) {
+        return String.format(Locale.getDefault(), "%.1f с", ms / 1000.0);
+    }
+
+    /** @param how who turned it on, for the journal; starts with "автоматически" for the auto mode. */
+    void startHold(String how) {
+        boolean automatic = how.startsWith("автоматически");
         long dur = Prefs.durationMs(this);
         holding = true;
         holdTotalMs = dur;
@@ -396,13 +444,25 @@ public class GuardService extends Service {
         if (Prefs.vibrate(this)) {
             buzz(new long[]{0, 45, 90, 45});
         }
-        toast("Экран не погаснет " + minutesText(Prefs.durationMin(this)));
+        String words = minutesText(Prefs.durationMin(this));
+        Prefs.log(this, "▶ Не гаснет " + words + " — " + how);
+        toast(automatic
+                ? "Экран не погаснет " + words + ". Случайно? «Выключить сейчас» — в уведомлении"
+                : "Экран не погаснет " + words);
         updateNotification();
     }
 
     void endHold(boolean byTimer) {
+        endHold(byTimer, null);
+    }
+
+    /** @param why for the journal (null: do not log). */
+    void endHold(boolean byTimer, String why) {
         if (!holding) {
             return;
+        }
+        if (why != null) {
+            Prefs.log(this, "■ Снова гаснет: " + why);
         }
         holding = false;
         holdUntilWall = 0;
@@ -566,7 +626,7 @@ public class GuardService extends Service {
                     .addAction(action("Отключить", ACTION_DISABLE, 3));
         } else {
             b.setContentTitle("Слежу за затемнением экрана")
-                    .setContentText("2 касания затемнённого экрана подряд — не гасить "
+                    .setContentText(Prefs.taps(this) + " касания затемнённого экрана подряд — не гасить "
                             + minutesText(min))
                     .setShowWhen(false)
                     .addAction(action("Не гасить " + minutesText(min), ACTION_HOLD_ON, 1))

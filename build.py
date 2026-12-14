@@ -28,7 +28,7 @@ BUILD_TOOLS = SDK_DIR / "build-tools" / "36.1.0"   # unpacked build-tools_r36.1 
 ANDROID_JAR = SDK_DIR / "platforms" / "android-36" / "android.jar"
 
 MIN_SDK, TARGET_SDK = 30, 36
-VERSION_CODE, VERSION_NAME = 3, "1.2"
+VERSION_CODE, VERSION_NAME = 4, "1.3"
 
 KEYSTORE = HERE / "keystore" / "negasni.jks"
 KS_PASS = "negasni-local"   # a local signing key for a home-made app, not a secret

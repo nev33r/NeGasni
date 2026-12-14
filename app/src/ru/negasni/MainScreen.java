@@ -46,7 +46,16 @@ final class MainScreen {
         void setFallback(boolean on);
 
         void openPermission(int which);
+
+        /** How many dim taps in a row turn the mode on: 2 or 3. */
+        void pickTaps(int n);
+
+        /** Copy the journal to the clipboard (to send it to whoever helps). */
+        void copyLog();
     }
+
+    /** How many journal lines the screen shows (the copy has all of them). */
+    private static final int LOG_LINES = 12;
 
     private static final int ST_OK = 0;
     private static final int ST_MISSING = 1;
@@ -69,6 +78,10 @@ final class MainScreen {
     private TextView masterSub;
     private Segmented durationSeg;
     private Segmented windowSeg;
+    private Segmented tapsSeg;
+    private TextView stepTwo;
+    private TextView dDim;
+    private TextView dLog;
     private TextView windowHint;
     private PillSwitch vibSwitch;
     private PillSwitch fallbackSwitch;
@@ -114,7 +127,7 @@ final class MainScreen {
         buildDiagnostics();
         buildHowItWorks();
 
-        TextView footer = Ui.text(c, "Не гасни · версия 1.2", 12, Ui.TEXT3, Ui.regular());
+        TextView footer = Ui.text(c, "Не гасни · версия 1.3", 12, Ui.TEXT3, Ui.regular());
         footer.setGravity(Gravity.CENTER);
         col.addView(footer, lp(-1, -2, 28, 0));
 
@@ -197,6 +210,17 @@ final class MainScreen {
                 i -> actions.pickDuration(Prefs.DURATIONS_MIN[i]));
         card.addView(durationSeg, lp(-1, -2, 10, 0));
 
+        card.addView(Ui.text(c, "Сколько раз коснуться", 15, Ui.TEXT, Ui.medium()),
+                lp(-1, -2, 20, 0));
+        tapsSeg = new Segmented(c, Prefs.TAPS_LABELS,
+                Prefs.indexOf(Prefs.TAPS_VALUES, s.required, 0),
+                i -> actions.pickTaps(Prefs.TAPS_VALUES[i]));
+        card.addView(tapsSeg, lp(-1, -2, 10, 0));
+        TextView tapsHint = Ui.text(c, "3 раза — реже включается случайно, но дольше ждать.",
+                13, Ui.TEXT3, Ui.regular());
+        tapsHint.setLineSpacing(dp(2), 1f);
+        card.addView(tapsHint, lp(-1, -2, 8, 0));
+
         card.addView(Ui.text(c, "Окно затемнения", 15, Ui.TEXT, Ui.medium()), lp(-1, -2, 20, 0));
         windowSeg = new Segmented(c, Prefs.WINDOW_LABELS,
                 Prefs.indexOf(Prefs.WINDOWS_S, s.windowS, 0),
@@ -259,6 +283,7 @@ final class MainScreen {
         LinearLayout card = card(LinearLayout.VERTICAL);
         card.setPadding(dp(18), dp(10), dp(18), dp(12));
         dTimeout = kvRow(card, "Тайм-аут экрана");
+        dDim = kvRow(card, "Экран темнеет");
         dWindow = kvRow(card, "Засчитывается пауза");
         dStreak = kvRow(card, "Касаний подряд");
         dLast = Ui.text(c, "", 13.5f, Ui.TEXT2, Ui.regular());
@@ -266,6 +291,28 @@ final class MainScreen {
         TextView lastLabel = Ui.text(c, "Последнее событие", 13.5f, Ui.TEXT3, Ui.regular());
         card.addView(lastLabel, lp(-1, -2, 10, 0));
         card.addView(dLast, lp(-1, -2, 3, 0));
+
+        card.addView(divider(), lp(-1, 1, 14, 4));
+        LinearLayout head = new LinearLayout(c);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Ui.text(c, "Журнал", 13.5f, Ui.TEXT3, Ui.regular()),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView copy = Ui.text(c, "Скопировать", 13.5f, Ui.AMBER, Ui.medium());
+        copy.setPadding(dp(12), dp(8), dp(12), dp(8));
+        copy.setBackground(Ui.ripple(null, dp(18)));
+        copy.setOnClickListener(v -> actions.copyLog());
+        head.addView(copy);
+        card.addView(head, lp(-1, -2, 0, 0, 0, -12));
+        dLog = Ui.text(c, "", 12.5f, Ui.TEXT2, Ui.regular());
+        dLog.setLineSpacing(dp(3), 1f);
+        dLog.setFontFeatureSettings("tnum");
+        card.addView(dLog, lp(-1, -2, 2, 0));
+        TextView logNote = Ui.text(c, "Здесь видно, почему экран перестал гаснуть и какие были "
+                + "паузы между касаниями. Если режим включается сам, скопируйте журнал и "
+                + "пришлите тому, кто помогает с настройкой.", 12, Ui.TEXT3, Ui.regular());
+        logNote.setLineSpacing(dp(2), 1f);
+        card.addView(logNote, lp(-1, -2, 10, 0));
         col.addView(card, lp(-1, -2, 0, 0));
     }
 
@@ -274,7 +321,7 @@ final class MainScreen {
         LinearLayout card = card(LinearLayout.VERTICAL);
         card.setPadding(dp(18), dp(8), dp(18), dp(16));
         step(card, 1, "Экран начал темнеть — коснитесь его");
-        step(card, 2, "Снова потемнел — коснитесь ещё раз");
+        stepTwo = step(card, 2, "Снова потемнел — коснитесь ещё раз");
         stepThree = step(card, 3, "");
         TextView note = Ui.text(c, "Кнопка питания сразу выключает режим. Выключить всё "
                 + "можно переключателем вверху, кнопкой «Отключить» в уведомлении или "
@@ -319,9 +366,10 @@ final class MainScreen {
             mode = OrbView.WATCH;
             t = "Слежу за экраном";
             sub = s.streak == 0
-                    ? "Экран начал темнеть — коснитесь его. Два раза подряд, и он не "
-                    + "погаснет " + dur + "."
-                    : "Одно касание есть. Когда экран снова потемнеет, коснитесь ещё раз.";
+                    ? "Экран начал темнеть — коснитесь его. " + timesWord(s.required)
+                    + " раза подряд, и он не погаснет " + dur + "."
+                    : (s.streak == 1 ? "Одно касание есть." : "Два касания есть.")
+                    + " Когда экран снова потемнеет, коснитесь ещё раз.";
             setPrimary(1, "Не гасить " + dur);
         }
         orb.setMode(mode);
@@ -339,14 +387,15 @@ final class MainScreen {
         masterIcon.setImageTintList(ColorStateList.valueOf(s.enabled ? Ui.AMBER : Ui.TEXT3));
         masterIcon.setBackground(Ui.oval(Ui.alpha(s.enabled ? Ui.AMBER : Ui.TEXT3, 0x24)));
         Ui.setText(masterSub, s.enabled
-                ? "Два касания затемнённого экрана — не гаснет " + dur
+                ? timesWord(s.required) + " касания затемнённого экрана — не гаснет " + dur
                 : "Выключен: экран гаснет как обычно");
 
         durationSeg.select(Prefs.indexOf(Prefs.DURATIONS_MIN, s.durationMin, 3));
         windowSeg.select(Prefs.indexOf(Prefs.WINDOWS_S, s.windowS, 0));
+        tapsSeg.select(Prefs.indexOf(Prefs.TAPS_VALUES, s.required, 0));
         Ui.setText(windowHint, s.windowS == 0
                 ? "За сколько секунд до тайм-аута касание ещё считается касанием затемнённого "
-                + "экрана. «Авто» подходит большинству телефонов."
+                + "экрана. «Авто» берёт время затемнения из настроек самого телефона."
                 : "Касание засчитывается, если до него экран не трогали не меньше "
                 + seconds(s.timeoutMs - s.windowMs) + ".");
         if (vibSwitch.isChecked() != s.vibrate) {
@@ -375,9 +424,12 @@ final class MainScreen {
 
         if (s.timeoutMs > DimTapDetector.MAX_TIMEOUT_MS) {
             Ui.setText(dTimeout, "никогда");
+            Ui.setText(dDim, "—");
             Ui.setText(dWindow, "—");
         } else {
             Ui.setText(dTimeout, seconds(s.timeoutMs));
+            Ui.setText(dDim, String.format(Locale.getDefault(), "за %.1f с до тайм-аута",
+                    s.dimMs / 1000.0));
             Ui.setText(dWindow, String.format(Locale.getDefault(), "%.1f – %.1f с",
                     (s.timeoutMs - s.windowMs) / 1000.0,
                     (s.timeoutMs + DimTapDetector.GRACE_MS) / 1000.0));
@@ -388,6 +440,11 @@ final class MainScreen {
                 : !s.hasProbe ? "Невидимое окно не создано — нет разрешения?"
                 : TextUtils.isEmpty(s.lastEvent) ? "Пока касаний не было" : s.lastEvent;
         Ui.setText(dLast, last);
+        Ui.setText(dLog, firstLines(s.log, LOG_LINES, "Пока пусто: здесь появятся касания "
+                + "затемнённого экрана и включения режима."));
+        Ui.setText(stepTwo, s.required == 3
+                ? "Снова потемнел — коснитесь ещё раз, и так всего 3 раза"
+                : "Снова потемнел — коснитесь ещё раз");
         Ui.setText(stepThree, "Экран не гаснет " + dur + ", потом всё как обычно");
     }
 
@@ -590,6 +647,24 @@ final class MainScreen {
         row.addView(t, tlp);
         card.addView(row);
         return t;
+    }
+
+    private static String timesWord(int n) {
+        return n == 3 ? "Три" : "Два";
+    }
+
+    private static String firstLines(String text, int n, String empty) {
+        if (TextUtils.isEmpty(text)) {
+            return empty;
+        }
+        int at = -1;
+        for (int i = 0; i < n; i++) {
+            at = text.indexOf('\n', at + 1);
+            if (at < 0) {
+                return text;
+            }
+        }
+        return text.substring(0, at);
     }
 
     private static String seconds(long ms) {
