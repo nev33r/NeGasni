@@ -1,0 +1,18 @@
+# Signing key: private, never publish it
+keystore/
+*.jks
+*.keystore
+
+# Build results (the APK goes to GitHub Releases)
+*.apk
+*.idsig
+__pycache__/
+
+# Screenshot project (Gradle/Paparazzi)
+preview/.gradle/
+preview/.kotlin/
+preview/build/
+preview/app/build/
+preview/app/src/main/
+preview/app/src/test/snapshots/
+preview/local.properties

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- dashed "watching" ring -->
+    <path android:pathData="M54,30a24,24 0,1 1,0 48a24,24 0,1 1,0 -48z"
+        android:strokeColor="#66FFC66E" android:strokeWidth="1.6"
+        android:fillColor="#00000000" />
+    <!-- rays -->
+    <group android:pivotX="54" android:pivotY="54">
+        <path android:strokeColor="#FFFFE3A1" android:strokeWidth="2.6" android:strokeLineCap="round"
+            android:fillColor="#00000000"
+            android:pathData="M54,33.5V37.5M54,70.5V74.5M33.5,54H37.5M70.5,54H74.5M39.5,39.5l2.8,2.8M65.7,65.7l2.8,2.8M39.5,68.5l2.8,-2.8M65.7,42.3l2.8,-2.8" />
+    </group>
+    <!-- sun -->
+    <path android:pathData="M54,40a14,14 0,1 1,0 28a14,14 0,1 1,0 -28z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial"
+                android:centerX="50" android:centerY="49" android:gradientRadius="21"
+                android:startColor="#FFFFF5DA" android:centerColor="#FFFFC165"
+                android:endColor="#FFF07A3C" />
+        </aapt:attr>
+    </path>
+</vector>

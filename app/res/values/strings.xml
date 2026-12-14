@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Не гасни</string>
+    <string name="tile_label">Не гасни</string>
+    <string name="widget_label">Не гасить экран</string>
+    <string name="widget_desc">Нажмите — и экран не погаснет 30 минут</string>
+    <color name="icon_bg">#FF0B1226</color>
+    <color name="bg">#FF0A1020</color>
+</resources>
